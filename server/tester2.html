@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 履歷分析器測試</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 使用 Inter 字體以獲得更現代的觀感 */
+        body { font-family: 'Inter', sans-serif; background-color: #f7f9fb; }
+    </style>
+</head>
+<body class="p-4 sm:p-8 min-h-screen flex flex-col items-center">
+
+    <div class="w-full max-w-4xl bg-white p-6 sm:p-10 rounded-xl shadow-2xl space-y-8">
+        <h1 class="text-3xl sm:text-4xl font-extrabold text-gray-800 text-center border-b pb-4 mb-6">
+            AI 履歷分析器 (Gemini 驅動)
+        </h1>
+
+        <!-- 檔案上傳區塊 -->
+        <div class="space-y-4">
+            <label for="file-upload" class="block text-lg font-semibold text-gray-700">選擇您的履歷檔案 (PDF/DOCX/TXT)</label>
+            <input 
+                type="file" 
+                id="file-upload" 
+                accept=".pdf,.docx,.txt" 
+                class="block w-full text-sm text-gray-500
+                       file:mr-4 file:py-2 file:px-4
+                       file:rounded-lg file:border-0
+                       file:text-sm file:font-semibold
+                       file:bg-indigo-50 file:text-indigo-700
+                       hover:file:bg-indigo-100 cursor-pointer"
+            >
+            <button 
+                id="analyze-button" 
+                class="w-full py-3 px-6 bg-indigo-600 text-white font-bold rounded-lg shadow-md hover:bg-indigo-700 transition duration-300 disabled:opacity-50"
+                disabled
+            >
+                開始 AI 分析
+            </button>
+        </div>
+
+        <!-- 狀態與載入區塊 -->
+        <div id="status-message" class="text-center text-indigo-600 font-medium hidden">
+            <svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-indigo-600 inline" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            AI 正在深度分析履歷內容...
+        </div>
+        <div id="error-message" class="text-center text-red-600 font-semibold hidden p-3 bg-red-50 rounded-lg border border-red-200"></div>
+
+        <!-- 結果顯示區塊 -->
+        <div id="results-container" class="space-y-6 pt-4 hidden">
+            <h2 class="text-2xl font-bold text-gray-800">📊 分析報告</h2>
+
+            <!-- 1. 履歷摘要 -->
+            <div class="bg-blue-50 p-4 rounded-lg border-l-4 border-blue-500 shadow-sm">
+                <h3 class="text-xl font-semibold text-blue-700 mb-2">💡 履歷摘要 (Summary)</h3>
+                <p id="analysis-summary" class="text-gray-700 italic"></p>
+            </div>
+
+            <!-- 2. 專業評估 -->
+            <div class="bg-yellow-50 p-4 rounded-lg border-l-4 border-yellow-500 shadow-sm">
+                <h3 class="text-xl font-semibold text-yellow-700 mb-2">⭐ 經驗評估</h3>
+                <p id="analysis-experience-summary" class="text-gray-700"></p>
+            </div>
+            
+            <div class="grid md:grid-cols-2 gap-6">
+                <!-- 3. 硬技能 -->
+                <div class="bg-green-50 p-4 rounded-lg border-l-4 border-green-500 shadow-sm">
+                    <h3 class="text-xl font-semibold text-green-700 mb-3">💻 硬技能 (Hard Skills)</h3>
+                    <div id="analysis-hard-skills" class="flex flex-wrap gap-2">
+                        <!-- 技能標籤會在這裡呈現 -->
+                    </div>
+                </div>
+
+                <!-- 4. 軟技能 -->
+                <div class="bg-purple-50 p-4 rounded-lg border-l-4 border-purple-500 shadow-sm">
+                    <h3 class="text-xl font-semibold text-purple-700 mb-3">🤝 軟技能 (Soft Skills)</h3>
+                    <div id="analysis-soft-skills" class="flex flex-wrap gap-2">
+                         <!-- 技能標籤會在這裡呈現 -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('file-upload');
+        const analyzeButton = document.getElementById('analyze-button');
+        const statusMessage = document.getElementById('status-message');
+        const errorMessage = document.getElementById('error-message');
+        const resultsContainer = document.getElementById('results-container');
+        
+        // -------------------------------------------------------------------
+        // UI 狀態控制
+        // -------------------------------------------------------------------
+        fileInput.addEventListener('change', () => {
+            analyzeButton.disabled = !fileInput.files.length;
+            resultsContainer.classList.add('hidden');
+            errorMessage.classList.add('hidden');
+        });
+
+        analyzeButton.addEventListener('click', analyzeFile);
+
+        function setLoading(isLoading) {
+            analyzeButton.disabled = isLoading || !fileInput.files.length;
+            statusMessage.classList.toggle('hidden', !isLoading);
+            fileInput.disabled = isLoading;
+        }
+
+        function displayError(message) {
+            errorMessage.textContent = message;
+            errorMessage.classList.remove('hidden');
+            resultsContainer.classList.add('hidden');
+        }
+
+        function createSkillTag(skill, type) {
+            let color = '';
+            if (type === 'hard') {
+                color = 'bg-green-200 text-green-800';
+            } else if (type === 'soft') {
+                color = 'bg-purple-200 text-purple-800';
+            }
+            const span = document.createElement('span');
+            span.className = `px-3 py-1 rounded-full text-sm font-medium ${color} whitespace-nowrap`;
+            span.textContent = skill;
+            return span;
+        }
+
+        function displayResults(analysis) {
+            // 清空舊結果
+            document.getElementById('analysis-hard-skills').innerHTML = '';
+            document.getElementById('analysis-soft-skills').innerHTML = '';
+
+            // 設置摘要和評估
+            document.getElementById('analysis-summary').textContent = analysis.summary || 'N/A';
+            document.getElementById('analysis-experience-summary').textContent = analysis.experienceSummary || 'N/A';
+            
+            // 設置硬技能
+            if (analysis.hardSkills && Array.isArray(analysis.hardSkills)) {
+                analysis.hardSkills.forEach(skill => {
+                    document.getElementById('analysis-hard-skills').appendChild(createSkillTag(skill, 'hard'));
+                });
+            }
+
+            // 設置軟技能
+            if (analysis.softSkills && Array.isArray(analysis.softSkills)) {
+                analysis.softSkills.forEach(skill => {
+                    document.getElementById('analysis-soft-skills').appendChild(createSkillTag(skill, 'soft'));
+                });
+            }
+
+            resultsContainer.classList.remove('hidden');
+        }
+
+        // -------------------------------------------------------------------
+        // 核心上傳與分析邏輯
+        // -------------------------------------------------------------------
+        async function analyzeFile() {
+            if (!fileInput.files.length) return;
+            
+            setLoading(true);
+            errorMessage.classList.add('hidden');
+            resultsContainer.classList.add('hidden');
+
+            const file = fileInput.files[0];
+            const formData = new FormData();
+            formData.append('file', file);
+
+            // *** 關鍵修正：使用絕對路徑呼叫 API ***
+            const uploadUrl = `${window.location.origin}/upload`; 
+
+            try {
+                const response = await fetch(uploadUrl, {
+                    method: 'POST',
+                    body: formData,
+                });
+
+                const result = await response.json();
+
+                if (!response.ok || result.error) {
+                    // 處理伺服器端錯誤 (例如：檔案解析失敗, Gemini API 錯誤)
+                    throw new Error(result.error || '伺服器處理失敗，請檢查後端日誌。');
+                }
+
+                // 檢查是否返回了預期的 AI 分析結構
+                if (result.analysis && result.analysis.summary) {
+                    displayResults(result.analysis);
+                } else {
+                    // 這是為了捕捉返回舊格式的情況
+                    console.error("收到了舊的或非結構化的 JSON 格式:", result);
+                    throw new Error("API 呼叫成功，但未返回 AI 結構化分析結果。可能呼叫到錯誤的路由。");
+                }
+
+            } catch (error) {
+                console.error("上傳或分析發生錯誤:", error);
+                displayError(error.message || "發生未知錯誤。");
+            } finally {
+                setLoading(false);
+            }
+        }
+    </script>
+</body>
+</html>

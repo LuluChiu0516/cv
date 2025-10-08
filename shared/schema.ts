@@ -48,6 +48,8 @@ export const embeddingStore = pgTable("embedding_store", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+
+
 // Enhanced job analysis with local NLP processing results
 export const jobAnalyses = pgTable("job_analyses", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -97,31 +99,100 @@ export const insertUserSchema = createInsertSchema(users).pick({
   password: true,
 });
 
-export const insertResumeFileSchema = createInsertSchema(resumeFiles).omit({
-  id: true,
-  uploadedAt: true,
-  processedAt: true,
-});
+// export const insertResumeFileSchema = createInsertSchema(resumeFiles).omit({
+//   id: true,
+//   uploadedAt: true,
+//   processedAt: true,
+// });
+
+export const insertResumeFileSchema = createInsertSchema(resumeFiles)
+  .omit({
+    id: true,
+    uploadedAt: true,
+    processedAt: true,
+  })
+  // 🚀 關鍵修正：使用 .extend 覆蓋 extractedSkills 和 embedding 的 Zod 類型
+  .extend({
+    // 確保它們是陣列，且可以為 null 或 undefined (可選)
+    extractedSkills: z.array(z.string()).nullable().optional(), 
+    embedding: z.array(z.number()).nullable().optional(),
+    
+    // 也要修正 compressedProfile，以防它也有問題
+    compressedProfile: z.string().nullable().optional(), 
+  });
 
 export const insertSkillProfileSchema = createInsertSchema(skillProfiles).omit({
   id: true,
   createdAt: true,
 });
 
+// export const insertEmbeddingStoreSchema = createInsertSchema(embeddingStore).omit({
+//   id: true,
+//   createdAt: true,
+// });
+
+// 🚀 關鍵修正：修改為以下內容
 export const insertEmbeddingStoreSchema = createInsertSchema(embeddingStore).omit({
-  id: true,
-  createdAt: true,
+  id: true,
+  createdAt: true,
+})
+.extend({
+  // 1. 修正 embedding 的 Zod 類型為標準的 number[]
+  // 這裡設為必填，因為在 Drizzle Table 中它是 notNull()
+  embedding: z.array(z.number()), 
+  
+  // 2. 修正 metadata 的 Zod 類型，使其接受 null
+  metadata: z.record(z.string(), z.any()).nullable().optional(),
 });
 
+
+// export const insertJobAnalysisSchema = createInsertSchema(jobAnalyses).omit({
+//   id: true,
+//   createdAt: true,
+//   processedAt: true,
+// });
 export const insertJobAnalysisSchema = createInsertSchema(jobAnalyses).omit({
-  id: true,
-  createdAt: true,
-  processedAt: true,
+  id: true,
+  createdAt: true,
+  processedAt: true,
+})
+.extend({
+  // 🚀 關鍵修正：將所有 JSON Array 欄位設定為 nullable().optional()
+  
+  // 1. 修正 resumeFileIds
+  resumeFileIds: z.array(z.string()).nullable().optional(), 
+  
+  // 2. 修正所有 NLP 提取結果
+  extractedKeywords: z.array(z.string()).nullable().optional(),
+  requiredSkills: z.array(z.string()).nullable().optional(),
+  preferredSkills: z.array(z.string()).nullable().optional(),
+  certifications: z.array(z.string()).nullable().optional(),
+  
+  // 3. 修正所有比對結果
+  matchingKeywords: z.array(z.string()).nullable().optional(),
+  missingKeywords: z.array(z.string()).nullable().optional(),
+  // ⚠️ partialMatches 是更複雜的陣列類型，請確保它匹配：
+  partialMatches: z.array(z.object({
+    keyword: z.string(), 
+    similarity: z.number() 
+  })).nullable().optional(),
+  
+  // 4. 修正 AI 輸出結果
+  suggestions: z.array(z.string()).nullable().optional(),
+  suggestedBulletPoints: z.array(z.string()).nullable().optional(),
 });
+
 
 export const insertKeywordCacheSchema = createInsertSchema(keywordCache).omit({
   id: true,
   createdAt: true,
+})
+.extend({
+  // 1. 修正 extractedKeywords (string 陣列)
+  extractedKeywords: z.array(z.string()).nullable().optional(),
+  // 2. 修正 skillCategories (Record<string, string[]> 物件)
+  // 這是較複雜的 JSON 類型，需要明確定義 Zod 類型
+  skillCategories: z.record(z.string(), z.array(z.string())).nullable().optional(), 
 });
 
 // Type definitions

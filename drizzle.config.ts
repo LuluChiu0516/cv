@@ -1,3 +1,4 @@
+import 'dotenv/config'; // 👈 必須有這行，而且在最上方
 import { defineConfig } from "drizzle-kit";
 
 if (!process.env.DATABASE_URL) {

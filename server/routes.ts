@@ -5,6 +5,58 @@ import { z } from "zod";
 import { storage } from "./storage";
 import { FileProcessor } from "./fileProcessing";
 import { NLPProcessor } from "./nlpProcessor";
+import { callGeminiAnalysis } from './geminiUtils'; 
+
+import { Router } from 'express'
+
+
+
+const router = Router();
+// ... (你的履歷上傳路由)
+
+// // ⚡️ 核心修正：新增 Job Analysis 路由
+// router.post('/api/analyze/job', async (req, res) => {
+    
+//     // // 【A. 偵錯點】先打印請求體，確保 Express 成功解析 JSON
+//     // console.log('--- JOB ANALYSIS PAYLOAD RECEIVED ---');
+//     // console.log('Body received:', req.body); 
+
+//      const { jobText } = req.body; 
+
+//     // // 【B. 驗證與錯誤處理】
+//     // if (!jobText || typeof jobText !== 'string' || jobText.trim() === '') {
+//     //     console.error('JobText is missing or empty! Returning 400.');
+//     //     // 確保輸入文本不為空
+//     //     return res.status(400).json({ error: "Job text is required." });
+//     // }
+    
+//     // 【C. 執行 AI 分析】
+//     try {
+
+//         // 1. 解析 Job Analysis 專用 Schema
+//         // 這裡我們假設前端發送的鍵名是 jobText
+//         const { jobText } = JobAnalysisOnlySchema.parse(req.body); 
+
+
+//         // 2. 執行 AI 分析 假設 callGeminiAnalysis 接受文本並返回分析結果
+//         const analysisResult = await callGeminiAnalysis(jobText);
+        
+//         // 返回分析結果給前端
+//         return res.json(analysisResult);
+        
+//     } catch (error) {
+//         if (error instanceof z.ZodError) {
+//          // 捕獲 Zod 錯誤並返回 400
+//             console.error('Zod Validation Error:', error.issues);
+//             return res.status(400).json({ errors: error.issues });
+//         }
+//         console.error('AI Analysis failed for job description:', error);
+//         return res.status(500).json({ 
+//             error: "Failed to perform AI job analysis.",
+//             details: error instanceof Error ? error.message : "Internal Server Error"
+//         });
+//     }
+// });
 
 // Configure multer for file uploads
 const upload = multer({ 
@@ -21,6 +73,12 @@ const jobAnalysisSchema = z.object({
   jobTitle: z.string().optional(),
   resumeFileIds: z.array(z.string()).min(1, "At least one resume file must be selected"),
 });
+// ⚠️ 新增 Job Analysis 專用的 Schema
+const JobAnalysisOnlySchema = z.object({
+    jobText: z.string({
+        required_error: "jobText is required"
+    }).min(20, "Job text must be at least 20 characters long."),
+});
 
 const resumeUpdateSchema = z.object({
   isActive: z.boolean().optional(),
@@ -28,20 +86,35 @@ const resumeUpdateSchema = z.object({
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // Temporary user ID for demo (in production, use proper authentication)
+    console.log("🔥 ROUTES INITIALIZED: Resume and Analysis routes are active."); // <--- 新增這一行
+
   const DEMO_USER_ID = "demo-user";
 
   // Resume Library Management Routes
 
-  // Upload resume files (multiple formats)
+  // Upload resume files (multiple formats)  
   app.post('/api/resume/upload', upload.array('files', 5), async (req, res) => {
+      // 🚀 新增日誌 A：檢查請求是否到達 Multer 之後
+    console.log("UPLOAD START: Request successfully passed Multer."); 
+    let jdKeywords: string[] = [];
+
     try {
       if (!req.files || !Array.isArray(req.files) || req.files.length === 0) {
+        console.log("❌ UPLOAD LOG: No files uploaded."); // 🚨 Log 1: 沒有檔案
         return res.status(400).json({ error: 'No files uploaded' });
       }
-
+        console.log("================== UPLOAD DEBUG LOG ==================");
+        console.log(`✅ UPLOAD LOG: Received ${req.files.length} file(s).`); // 🚨 Log 2: 檔案數量
       const uploadResults = [];
       
       for (const file of req.files) {
+          //let extractedText = ""; 
+             // 🚨 Log 3: 檢查檔名和大小
+             
+            console.log(`  [Processing] File: ${file.originalname}, Size: ${file.size} bytes`); 
+ 
+
+       
         // Validate file format and size
         FileProcessor.validateFile(file.buffer, file.originalname);
         
@@ -50,7 +123,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
           file.buffer, 
           file.originalname
         );
+
+                    // 2. ✅ 修正：宣告 fileHash (用於單個檔案)
+            // 假設 extractedText 已經成功從 PDF/文件緩衝區中提取出來
+            //const fileHash = NLPProcessor.generateContentHash(extractedText);
+
         
+            // =======================================================
+            // 🚨 Log 4: 檢查解析出的文本內容 (最關鍵的 Log) 🚨
+            // =======================================================
+            if (extractedText && extractedText.length > 0) {
+                // 打印前 100 個字元和總長度
+                const preview = extractedText.substring(0, 100).replace(/\n/g, ' ');
+                console.log(`  [Extracted Text] Length: ${extractedText.length} chars`);
+                console.log(`  [Extracted Text] Preview: "${preview}..."`);
+            } else {
+                console.log("  [Extracted Text] ⚠️ WARNING: Extracted text is empty!");
+            }
+            console.log("-----------------------------------------------------");
+
+
         // Check if we've processed this content before using content hash (cost optimization)
         const contentHash = FileProcessor.generateContentHash(extractedText);
         console.log(`Content hash for ${file.originalname}: ${contentHash.substring(0, 8)}...`);
@@ -74,26 +166,74 @@ export async function registerRoutes(app: Express): Promise<Server> {
           }, {} as Record<string, string[]>);
           
           uploadResults.push({
-            id: existingFile.id,
+            //id: existingFile.id,
+            id: contentHash, // 💡 確保這裡使用的是 contentHash (Map 的 Key)
             filename: file.originalname,
             extractedSkills: existingFile.extractedSkills || [],
             skillCategories,
             status: 'reactivated'
           });
           continue;
+
+
+          // 這是你在路由處理函式結尾需要修改的地方
+          return res.status(200).json({
+              message: "Files uploaded and processed successfully",
+              
+              // 👈 確保這裡有 JD 相關的分析結果
+              jobAnalysis: { 
+                  keywords: jdKeywords,
+                  // ...
+              },
+              results: uploadResults 
+          });
+
         }
         
         console.log(`Processing new file: ${file.originalname}`);
         
         // Extract skills and compress work experience
-        const skillData = FileProcessor.extractSkills(extractedText);
-        const skills = skillData.skills;
-        const categories = skillData.categories;
+        // ⚠️ 刪除或註釋這三行，讓 AI 模型負責提取技能！
+        // const skillData = FileProcessor.extractSkills(extractedText);
+        // const skills = skillData.skills;
+        // const categories = skillData.categories;
+
+
+        // 2. 引入 AI 提取邏輯
+        console.log("🤖 Calling AI for detailed skill extraction...");
+        // 假設 NLPProcessor 內部包含呼叫 Gemini 的邏輯 (使用 extractedText 或 compressedProfile)
+        // 註：如果你的 AI 呼叫是 callGeminiAnalysis，請使用它並調整返回結構
+        //const analysisResult = await NLPProcessor.extractSkillsWithAI(extractedText); 
+        //const skills = analysisResult.skills; 
+        //const categories = analysisResult.categories; 
+       // 🚨 關鍵修改：使用 AI 進行提取
+        const { skills, categories, experienceSummary } = await NLPProcessor.extractSkillsWithAI(extractedText);
+        // 🚀 關鍵檢查點：確認 AI 結果
+        console.log("--- 🤖 AI Extraction Result Check ---");
+        console.log("AI Extracted Skills Count:", skills.length);
+        console.log("First 5 Skills:", skills.slice(0, 5)); // 檢查前 5 個技能是否為您期望的動態結果
+        console.log("-------------------------------------");
+
+        // uploadResults.push({
+        //     id: fileHash,
+        //     filename: file.originalname,
+        //     // ... 其他文件元數據 (如 size, mimetype)
+            
+        //     // ⚡️ 確保分析結果在這裡
+        //     analysisResult: { 
+        //         skills: skills,
+        //         categories: categories,
+        //         experienceSummary: experienceSummary,
+        //         // 如果你的 routes.ts 還有其他需要返回的數據，也請在這裡添加
+        //     }
+        // });
+
         const compressedProfile = FileProcessor.compressWorkExperience(extractedText);
         
         // Generate embedding
         const embedding = await FileProcessor.generateEmbedding(extractedText);
-        
+        // 資料庫寫入邏輯 (約 119 行)
+
         // Store in database with content hash
         const resumeFile = await storage.createResumeFile({
           userId: DEMO_USER_ID,
@@ -101,13 +241,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
           content: extractedText,
           contentHash,
           fileType: file.mimetype,
-          extractedSkills: skills,
+          extractedSkills: skills, //❌ 將硬編碼結果存入 extractedSkills 欄位 // ✅ 現在存儲的是 AI 提取的技能
           compressedProfile,
           embedding,
         });
         
         // Store skill profiles
-        for (const [category, skillList] of Object.entries(categories)) {
+        for (const [category, skillList] of Object.entries(categories)) { // ❌ 將硬編碼結果存入 skill profiles  ✅ 現在存儲的是 AI 提取的分類
           for (const skill of skillList) {
             await storage.createSkillProfile({
               resumeFileId: resumeFile.id,
@@ -141,7 +281,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           status: 'success'
         });
       }
-      
+      // server/routes.ts (在 res.json 之前)
+      console.log(`[Upload Success] Final ID sent to client: ${uploadResults[0].id}`);
       res.json({
         message: 'Files uploaded and processed successfully',
         results: uploadResults
@@ -275,7 +416,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Combine all resume keywords
       const allResumeKeywords = validResumes.reduce((acc: string[], resume) => {
         if (resume!.extractedSkills) {
-          acc.push(...resume!.extractedSkills);
+          acc.push(...resume!.extractedSkills); // 🎯 讀取並使用 extractedSkills 進行比對
         }
         return acc;
       }, []);
@@ -410,6 +551,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
     });
   });
+
+
 
   const httpServer = createServer(app);
   return httpServer;

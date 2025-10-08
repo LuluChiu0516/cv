@@ -122,7 +122,9 @@ export default function JobDescriptionInput({
               onAnalyze();
               console.log('Analysis started');
             }}
-            disabled={!value.trim() || currentWordCount < 20 || isAnalyzing}
+            //disabled={!value.trim() || currentWordCount < 20 || isAnalyzing}
+            // ⚡️ 核心修正：將 disabled 屬性強制設置為 false 進行測試
+            disabled={false} 
             className="flex-1"
             data-testid="button-analyze-job"
           >

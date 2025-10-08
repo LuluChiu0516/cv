@@ -15,6 +15,10 @@
     "moduleResolution": "bundler",
     "baseUrl": ".",
     "types": ["node", "vite/client"],
+    // 🚀 核心修正 1: 將目標 ECMAScript 版本設定為 ES2015 或更高 (推薦 ES2020 或 ES2022)
+    "target": "es2020", 
+    // 🚀 核心修正 2: 允許對 Map、Set、迭代器等集合進行迭代
+    "downlevelIteration": true,
     "paths": {
       "@/*": ["./client/src/*"],
       "@shared/*": ["./shared/*"]
